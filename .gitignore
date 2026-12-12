@@ -66,3 +66,4 @@ nano-vllm-rs/scripts/data-shakespeare-char/input.txt
 __pycache__/
 **/__pycache__/
 link_repos
+dynareason/m3_synth/*.pt
