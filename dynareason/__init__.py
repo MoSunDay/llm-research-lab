@@ -23,6 +23,13 @@ from .kb_store import (
     new_kb_state, rollback_kb, update_record,
 )
 
+from .eval_harness import DEFAULT_THRESHOLDS, run_kb_eval_harness
+from .eval_metrics import (
+    core_parameter_hashes, core_parameter_sha256, diff_parameter_hashes,
+    kl_divergence, latency_percentiles, source_tree_sha256, tensor_dict_footprint,
+)
+from .eval_report import render_eval_markdown, write_eval_artifacts
+
 __all__ = [
     "ACTIVE", "DELETED", "INVALIDATED", "RECORD_KINDS", "VALUE_TYPES",
     "CARD_CATEGORIES", "RULE_TYPES", "EFFECT_KINDS",
@@ -38,4 +45,8 @@ __all__ = [
     "active_records", "get_record", "query_by_entity",
     "encode_kb_log", "decode_kb_log", "export_kb_snapshot", "load_kb_snapshot",
     "rebuild_kb_state", "state_at_kb_snapshot",
+    "DEFAULT_THRESHOLDS", "run_kb_eval_harness",
+    "core_parameter_hashes", "core_parameter_sha256", "diff_parameter_hashes",
+    "kl_divergence", "latency_percentiles", "source_tree_sha256", "tensor_dict_footprint",
+    "render_eval_markdown", "write_eval_artifacts",
 ]
