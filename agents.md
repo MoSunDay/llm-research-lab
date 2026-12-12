@@ -10,6 +10,8 @@ Commit: 336ecd7bc3c6972a98d715ed881a3fba8e241d81
 
 | 模块 | 核心路径 | 职责 |
 |------|---------|------|
+| DynaReason 框架与跨领域复现 | `dynareason/` + `scripts/reproduce_dynareason.sh` | 纯函数式冻结小底座（5.157M）+ Typed Rule-KB v2 → 动态权重编译（`.dkw`/`.dkwp`）+ 仙盟斩道 & Snake-Arena 零训练迁移；详见 `docs/dynareason/{ARCHITECTURE,BENCHMARKS,FAILURE_MODES}.md` |
+| DynaReason Rust 推理引擎 | `nano-vllm-rs/crates/nvllm-dynareason/` | 基于离线 `candle 0.11` 的纯 Rust 极小推理运行时，支持循环步数 `T`、RCU 热更与 `O(1)` 回滚（10v10 CPU `P99=8.758ms`）|
 | [GPT-2 Rust 移植](agents/nvllm-models/index.md) | `nano-vllm-rs/crates/nvllm-models/src/gpt2.rs` | GPT-2 模型定义：Config / load / forward，对齐 nanoGPT 权重键名 |
 | [贪吃蛇 GPT-2 大脑](agents/snake-gpt2/index.md) | `nano-vllm-rs/crates/snake-gpt2/` | 终端贪吃蛇：游戏模型 + GPT-2 决策大脑 + 渲染。现含**两种模式**：① 约束解码（constrained decoding）；② Agent loop + SFT（生成 → 解析 bash → 沙箱执行 → 注入 result → 循环至 `</answer>`） |
 | Agent SFT 微调 | `nano-vllm-rs/scripts/` (agent_*.py) + `crates/snake-gpt2/src/{agent,sandbox,runner}.rs` | char-level vocab=73 + 8控制token，合成agent轨迹，loss-mask SFT，Rust agent loop（生成→解析bash→沙箱执行→注入result→循环至`</answer>`）|
@@ -63,7 +65,7 @@ snake-gpt2 --agent → agent_loop (generate → bash → inject → repeat)
 ## 关键环境约束（稳定事实）
 
 - **离线**：HuggingFace 网络被阻断，`/root/models/gpt2-hf` 不存在，tiktoken 未装 → **GPT-2 BPE tokenizer 不可用**。可达源仅 GitHub raw + crates.io 离线缓存。
-- **Python**：`/root/ComfyUI/env/bin/python`（3.10.12，torch 2.7+cu126，transformers 4.51.3，safetensors 0.5.3，numpy 2.2.5）。
+- **Python**：DynaReason 全栈复现使用 `/root/miniconda3/envs/qwen3-ft/bin/python`（3.10.20，torch 2.5.1+cu121，safetensors 0.7.0，tomli）；`.ontology-demo-venv/bin/python`（3.13，torch 2.7.1+cu126，无 safetensors）。
 - **GPU**：RTX 2080 Ti，CUDA 12.x，GPU matmul 正常。
 - **Rust**：workspace pin candle-core/candle-nn `0.11`；离线缓存可用 `crossterm 0.27` / `clap 4.6` / `rand 0.8`（勿改版本）。
 - **正因 BPE 不可用**，snake demo 用 char 级（vocab=65）规避；详见 [snake-gpt2](agents/snake-gpt2/index.md)。
