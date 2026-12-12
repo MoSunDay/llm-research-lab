@@ -179,7 +179,7 @@ def _compile_apply_skill_ops(cards, global_ctx, sim_feats, ent_nums, params, cfg
     return torch.einsum("bcdr,bcr->bcd", b_m, z) + c_v
 
 
-def forward_m3(batch, params, cfg, num_steps=8, return_trace=False):
+def forward_m3(batch, params, cfg, num_steps=8, return_trace=False, kb_slot_mask=None):
     """Execute T-step weight-shared M3 reasoning with Tier-1 V3-Hybrid dynamic weights."""
     bsz = int(batch["prim_oh"].shape[0])
     device = batch["prim_oh"].device
@@ -222,6 +222,8 @@ def forward_m3(batch, params, cfg, num_steps=8, return_trace=False):
             hmask_t = batch["hop_mask"][:, t:t + 1]  # [B, 1]
             q_key = F.normalize(torch.cat((F.normalize(cur_ent, dim=-1, eps=1e-6), rel_t), dim=-1), dim=-1, eps=1e-6)
             scores = torch.einsum("bd,bmd->bm", q_key, dyn_ffn["W_k"]) * tau + dyn_ffn["b"]
+            if kb_slot_mask is not None:
+                scores = scores.masked_fill(~kb_slot_mask, -1e9)
             k_act = min(top_k, int(scores.shape[1]))
             top_s, top_i = torch.topk(scores, k=k_act, dim=-1)
             gates = F.softmax(top_s, dim=-1) * torch.sigmoid(top_s)
