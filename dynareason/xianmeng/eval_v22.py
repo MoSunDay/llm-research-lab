@@ -25,6 +25,8 @@ from dynareason.xianmeng.kb_bridge import (
 )
 from dynareason.xianmeng.kb_compiler import compile_xianmeng_kb_v2
 from dynareason.xianmeng.kb_patch_delta import apply_delta_patch_to_compiled_kb
+from dynareason.export.dkw_format import load_and_verify_dkw, reconstruct_compiled_kb_from_dkw
+from dynareason.export.quantize_core import load_and_verify_core
 from dynareason.xianmeng.mcts_bridge import evaluate_prior_value_trace
 
 
@@ -63,13 +65,25 @@ def _send_http_json(conn, status, payload):
 
 
 def serve_zeroshot_endpoint(ckpt_path, kb_path, host="127.0.0.1", port=18917,
-                            num_steps=8, device="cuda:1", ready_file=None):
+                            num_steps=8, device="cuda:1", ready_file=None,
+                            core_dir=None, dkw_path=None):
     """Run pure-functional HTTP/1.1 inference server with frozen-SHA audit."""
     torch.set_num_threads(4)
-    frozen, cfg, sha_before, dev = load_frozen_dynareason_core(ckpt_path, device=device)
-    # Warm compile path once (JIT), then record clean H_phi(KB) compile telemetry
-    _ = compile_xianmeng_kb_v2(kb_path, frozen, cfg, device=dev)
-    base_compiled_kb = compile_xianmeng_kb_v2(kb_path, frozen, cfg, device=dev)
+    if core_dir:
+        dev = device if (not str(device).startswith("cuda") or torch.cuda.is_available()) else "cpu"
+        frozen, cfg, core_mf = load_and_verify_core(core_dir, device=dev, verify_ref=True)
+        sha_before = core_parameter_sha256(frozen)
+        if dkw_path:
+            dkw_obj = load_and_verify_dkw(dkw_path, expected_core_sha256=core_mf["core_sha256"])
+            base_compiled_kb = reconstruct_compiled_kb_from_dkw(dkw_obj)
+            base_compiled_kb.setdefault("compile_ms", 0.0)
+            base_compiled_kb.setdefault("compiled_weight_kb", round(dkw_obj["bytes_len"] / 1024.0, 2))
+        else:
+            base_compiled_kb = compile_xianmeng_kb_v2(kb_path, frozen, cfg, device=dev)
+    else:
+        frozen, cfg, sha_before, dev = load_frozen_dynareason_core(ckpt_path, device=device)
+        _ = compile_xianmeng_kb_v2(kb_path, frozen, cfg, device=dev)
+        base_compiled_kb = compile_xianmeng_kb_v2(kb_path, frozen, cfg, device=dev)
     compiled_kb = base_compiled_kb
 
     ep_store = {}
@@ -322,11 +336,15 @@ def main(argv=None):
     parser.add_argument("--num-steps", type=int, default=8)
     parser.add_argument("--device", default="cuda:1")
     parser.add_argument("--ready-file", default="")
+    parser.add_argument("--core-dir", default="")
+    parser.add_argument("--dkw", default="")
     args = parser.parse_args(argv)
     serve_zeroshot_endpoint(
         args.ckpt, args.kb, host=args.host, port=args.port,
         num_steps=args.num_steps, device=args.device,
         ready_file=(args.ready_file or None),
+        core_dir=(args.core_dir or None),
+        dkw_path=(args.dkw or None),
     )
 
 

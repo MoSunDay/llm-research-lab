@@ -68,3 +68,7 @@ __pycache__/
 link_repos
 dynareason/m3_synth/*.pt
 dynareason/meta_combat/*.pt
+
+# Regenerable dual-artifact binary packages (TODO #21)
+*.dkw
+*.dkwp
