@@ -15,6 +15,7 @@ import json
 import os
 import socket
 import time
+import torch
 
 from dynareason.eval_metrics import (
     core_parameter_sha256, hardware_environment, latency_percentiles, source_tree_sha256,
@@ -24,6 +25,7 @@ from dynareason.xianmeng.kb_bridge import (
 )
 from dynareason.xianmeng.kb_compiler import compile_xianmeng_kb_v2
 from dynareason.xianmeng.kb_patch_delta import apply_delta_patch_to_compiled_kb
+from dynareason.xianmeng.mcts_bridge import evaluate_prior_value_trace
 
 
 def _read_http_request(conn):
@@ -63,6 +65,7 @@ def _send_http_json(conn, status, payload):
 def serve_zeroshot_endpoint(ckpt_path, kb_path, host="127.0.0.1", port=18917,
                             num_steps=8, device="cuda:1", ready_file=None):
     """Run pure-functional HTTP/1.1 inference server with frozen-SHA audit."""
+    torch.set_num_threads(4)
     frozen, cfg, sha_before, dev = load_frozen_dynareason_core(ckpt_path, device=device)
     # Warm compile path once (JIT), then record clean H_phi(KB) compile telemetry
     _ = compile_xianmeng_kb_v2(kb_path, frozen, cfg, device=dev)
@@ -109,6 +112,21 @@ def serve_zeroshot_endpoint(ckpt_path, kb_path, host="127.0.0.1", port=18917,
                     turn_lat_ms.append((time.perf_counter() - t0) * 1000.0)
                     req_count += 1
                     _send_http_json(conn, 200, res)
+                elif path == "/prior_value" and method == "POST":
+                    t0 = time.perf_counter()
+                    req = json.loads(body.decode("utf-8"))
+                    nst = int(req.get("num_steps", min(4, int(num_steps))))
+                    pv = evaluate_prior_value_trace(
+                        req, compiled_kb, frozen, cfg, num_steps=nst, device=dev,
+                        fast_wire=(not bool(req.get("need_all_cites", False))),
+                    )
+                    turn_lat_ms.append((time.perf_counter() - t0) * 1000.0)
+                    req_count += 1
+                    _send_http_json(conn, 200, {
+                        "choices": pv["choices"], "per_unit": pv["per_unit"],
+                        "value_estimate": pv["value_estimate"],
+                        "kb_cites": pv["kb_cites"], "elapsed_ms": pv["elapsed_ms"],
+                    })
                 elif path == "/hot_swap" and method == "POST":
                     req = json.loads(body.decode("utf-8"))
                     new_kb_path = req.get("kb_path", kb_path)

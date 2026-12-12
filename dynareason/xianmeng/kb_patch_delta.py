@@ -41,6 +41,7 @@ def _clone_ckb_shallow(base_ckb):
         "glob_base": base_ckb["glob_base"].copy(),
         "scales": dict(base_ckb["scales"]),
         "sym_cache": base_ckb["sym_cache"],
+        "edges_meta": list(base_ckb.get("edges_meta", [])),
         "rel_tags": list(base_ckb.get("rel_tags", [])),
         "pet_skill_tags": {k: list(v) for k, v in base_ckb.get("pet_skill_tags", {}).items()},
         "med_bypass_skills": list(base_ckb.get("med_bypass_skills", [])),
@@ -150,6 +151,7 @@ def apply_delta_patch_to_compiled_kb(base_ckb, delta_patch, frozen_params, cfg, 
                     row[2 * SYM_DIM + p_idx] = 1.0
                     row[2 * SYM_DIM + 5] = w
                     extra_facts.append(row)
+                    ckb["edges_meta"].append((su, pr, ob, round(w, 3)))
         if extra_facts:
             ckb["kb_facts"] = np.concatenate([facts, np.stack(extra_facts, axis=0)], axis=0)
             ckb["kb_mask"] = np.concatenate([mask, np.ones(len(extra_facts), dtype=np.bool_)], axis=0)

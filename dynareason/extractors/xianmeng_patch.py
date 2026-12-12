@@ -8,7 +8,10 @@ enlightenments, hero_skills, pet_skills, artifacts, and pets.
 import copy
 import json
 import os
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 
 from dynareason.kb_diff import make_overlay_patch
 from dynareason.kb_replay import get_record

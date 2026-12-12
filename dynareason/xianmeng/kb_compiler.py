@@ -424,6 +424,7 @@ def compile_xianmeng_kb_v2(kb_path, frozen_params, cfg, device="cuda:1", kb_dict
         "c_sym": c_sym, "c_tag": c_tag, "c_num": c_num,
         "kb_facts": kb_facts, "kb_mask": kb_mask,
         "glob_base": glob_base, "scales": scales, "sym_cache": sym_cache,
+        "edges_meta": [(su, pr, ob, round(float(w), 3)) for su, pr, ob, w in edges],
         "rel_tags": sorted(rel_tags), "pet_skill_tags": pet_skill_tags,
         "med_bypass_skills": sorted(med_bypass_skills),
     }

@@ -7,7 +7,10 @@ import argparse
 import hashlib
 import json
 import os
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 
 from dynareason.kb_diff import diff_states
 from dynareason.kb_replay import active_records, export_kb_snapshot, get_record
