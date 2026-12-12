@@ -11,13 +11,10 @@ from common import (
 )
 from counterfactual import evaluate_counterfactual
 from eval_modes import evaluate_dense_or_empty, evaluate_oracle
+from m1_audit import acceptance_gate, audit_validation_worlds, worlds_from_seeds
+from m1_seeds import assert_disjoint_seed_plans, evaluation_seed_plan, fresh_seed
 from scaling import run_scaling
-from worlds import (
-    assert_split_isolation,
-    fixed_worlds,
-    make_world,
-    train_world_seed,
-)
+from worlds import assert_split_isolation, make_world, train_world_seed
 
 
 def _metric(value):
@@ -46,6 +43,21 @@ def _report(results, checkpoint):
         ),
         "- Independent test worlds / seeds: `%d` / `%s`" % (
             results["test_world_count"], results["test_world_seeds"]
+        ),
+        "- Fresh evaluation master seed: `%d`" % results["evaluation_config"]["evaluation_seed"],
+        "- M1 validation gate accepted: `%s`; weak relations: `%d`" % (
+            results["m1_acceptance"]["accepted"],
+            results["m1_acceptance"]["catastrophic_relation_count"],
+        ),
+        "- M1 worst validation relation-slot accuracy: `%s`" % _metric(
+            results["m1_validation_audit"]["min_relation_slot_accuracy"]
+        ),
+        "- M1 worst validation global value-read accuracy: `%s`" % _metric(
+            results["m1_validation_audit"]["min_relation_read_object_accuracy"]
+        ),
+        "- M1 fresh-seed replications / all accepted: `%d` / `%s`" % (
+            results["m1_replication_summary"]["run_count"],
+            results["m1_replication_summary"]["all_accepted"],
         ),
         "- Source SHA256: `%s`" % results["source_sha256"],
         "- Parameter SHA256: `%s`" % results["parameter_sha256_before"],
@@ -181,24 +193,107 @@ def _report(results, checkpoint):
     return "\n".join(lines)
 
 
+def _m1_gate(audit, config, min_slot, min_object, min_margin, min_read=None):
+    """CLI thresholds override checkpoint defaults without hiding weak rows."""
+    min_slot = config.get("audit_min_relation_slot_accuracy", 0.95) if min_slot is None else min_slot
+    min_object = config.get("audit_min_relation_object_accuracy", 0.0) if min_object is None else min_object
+    min_margin = config.get("audit_min_relation_margin") if min_margin is None else min_margin
+    min_read = config.get(
+        "audit_min_relation_read_object_accuracy", 0.95
+    ) if min_read is None else min_read
+    return acceptance_gate(
+        audit, min_slot, min_object, min_margin, min_read_object_accuracy=min_read
+    )
+
+
+def _m1_worlds(plan, key, split, config, n):
+    return worlds_from_seeds(
+        split, plan[key], n,
+        int(config.get("entity_pool", 256)), int(config.get("relation_pool", 64)),
+    )
+
+
+def _m1_replication_summary(runs):
+    answers = [run["full"]["answer_accuracy"] for run in runs]
+    return {
+        "run_count": len(runs),
+        "all_accepted": all(run["m1_acceptance"]["accepted"] for run in runs),
+        "answer_accuracy_mean": float(sum(answers) / len(answers)),
+        "answer_accuracy_min": float(min(answers)),
+        "answer_accuracy_max": float(max(answers)),
+        "weak_relations_by_run": [
+            {
+                "evaluation_seed": run["evaluation_seed"],
+                "weak_relations": run["m1_acceptance"]["weak_relations"],
+            }
+            for run in runs
+        ],
+    }
+
+
+def _evaluation_seed_plans(evaluation_seed, reevaluation_seeds,
+                           reevaluation_count, val_count, test_count):
+    """Resolve replay/fresh seeds up front and reject every world collision."""
+    reevaluation_count = int(reevaluation_count)
+    if reevaluation_count < 0:
+        raise ValueError("reevaluation_count must be nonnegative")
+    primary = fresh_seed() if evaluation_seed is None else int(evaluation_seed)
+    explicit = [] if reevaluation_seeds is None else [
+        int(seed) for seed in reevaluation_seeds
+    ]
+    if len(set(explicit)) != len(explicit) or primary in explicit:
+        raise ValueError("evaluation and explicit reevaluation seeds must be distinct")
+    used = {primary}.union(explicit)
+    generated = []
+    for _ in range(reevaluation_count):
+        candidate = fresh_seed()
+        while candidate in used:
+            candidate = fresh_seed()
+        used.add(candidate)
+        generated.append(candidate)
+    extras = explicit + generated
+    plans = [evaluation_seed_plan(primary, val_count, test_count, 0)]
+    plans.extend(
+        evaluation_seed_plan(seed, val_count, test_count, run_index)
+        for run_index, seed in enumerate(extras, 1)
+    )
+    assert_disjoint_seed_plans(plans)
+    return plans, generated
+
+
 def run_evaluation(
     checkpoint, output_dir=None, requested_device="auto", smoke=False,
     dense_queries=None, oracle_queries=None, counterfactual_trials=None,
+    evaluation_seed=None, reevaluation_seeds=None,
+    min_relation_slot_accuracy=None, min_relation_object_accuracy=None,
+    min_relation_margin=None, require_audit_gate=None,
+    min_relation_read_object_accuracy=None, allow_audit_failure=False,
+    reevaluation_count=0,
 ):
+    """Evaluate fresh held-out worlds; all audit gates fail closed by default."""
     device_name = resolve_device(requested_device)
+    if require_audit_gate and allow_audit_failure:
+        raise ValueError("require_audit_gate conflicts with allow_audit_failure")
     params, config, trained_steps = load_checkpoint(checkpoint, device_name)
     if output_dir is None:
         output_dir = os.path.dirname(os.path.abspath(checkpoint))
     os.makedirs(output_dir, exist_ok=True)
     n = int(config.get("eval_world_size", 64))
-    test_worlds = fixed_worlds("test", 1 if smoke else 16, seed=9000, n=n)
-    val_worlds = fixed_worlds("val", 1 if smoke else 4, seed=8000, n=n)
+    val_count = 1 if smoke else 4
+    test_count = 1 if smoke else 16
+    plans, generated_reevaluation_seeds = _evaluation_seed_plans(
+        evaluation_seed, reevaluation_seeds, reevaluation_count, val_count, test_count
+    )
+    plan = plans[0]
+    evaluation_seed = plan["master_seed"]
+    extra_seeds = [extra["master_seed"] for extra in plans[1:]]
+    test_worlds = _m1_worlds(plan, "test_world_seeds", "test", config, n)
+    val_worlds = _m1_worlds(plan, "validation_world_seeds", "val", config, n)
     train_probes = [
         make_world("train", train_world_seed(config.get("seed", 1234), step), n=max(16, n))
         for step in (1, 2)
     ]
     assert_split_isolation({"train": train_probes, "val": val_worlds, "test": test_worlds})
-    # At most the fixed val/test worlds are cached; counterfactual clones reuse names.
     cache = {}
     dense_count = (16 if smoke else 4096) if dense_queries is None else int(dense_queries)
     oracle_count = (8 if smoke else 1024) if oracle_queries is None else int(oracle_queries)
@@ -207,13 +302,66 @@ def run_evaluation(
     before = parameter_sha256(params)
     with torch.no_grad():
         validation = evaluate_dense_or_empty(
-            params, val_worlds, 8 if smoke else 64, 7000, cache, "full"
+            params, val_worlds, 8 if smoke else 64,
+            plan["validation_query_seed"], cache, "full"
         )
-        full = evaluate_dense_or_empty(params, test_worlds, dense_count, 10000, cache, "full")
-        no = evaluate_dense_or_empty(params, test_worlds, dense_count, 10000, cache, "no")
-        oracle = evaluate_oracle(params, test_worlds, oracle_count, 10000, cache)
-        paired = evaluate_counterfactual(params, test_worlds, cf_count, 12000, cache, True)
+        validation_audit = audit_validation_worlds(params, val_worlds, cache)
+        gate = _m1_gate(
+            validation_audit, config, min_relation_slot_accuracy,
+            min_relation_object_accuracy, min_relation_margin,
+            min_relation_read_object_accuracy,
+        )
+        full = evaluate_dense_or_empty(
+            params, test_worlds, dense_count, plan["full_query_seed"], cache, "full"
+        )
+        no = evaluate_dense_or_empty(
+            params, test_worlds, dense_count, plan["full_query_seed"], cache, "no"
+        )
+        oracle = evaluate_oracle(
+            params, test_worlds, oracle_count, plan["oracle_query_seed"], cache
+        )
+        paired = evaluate_counterfactual(
+            params, test_worlds, cf_count, plan["counterfactual_seed"], cache, True
+        )
         scaling = run_scaling(params, [32, 64] if smoke else [64, 256, 1024, 4096], smoke)
+    primary_run = {
+        "evaluation_seed": evaluation_seed,
+        "seed_plan": plan,
+        "validation_full": validation,
+        "m1_validation_audit": validation_audit,
+        "m1_acceptance": gate,
+        "full": full,
+    }
+    replications = [primary_run]
+    for run_index, extra_seed in enumerate(extra_seeds, 1):
+        extra_plan = plans[run_index]
+        extra_val = _m1_worlds(extra_plan, "validation_world_seeds", "val", config, n)
+        extra_test = _m1_worlds(extra_plan, "test_world_seeds", "test", config, n)
+        assert_split_isolation({"train": train_probes, "val": extra_val, "test": extra_test})
+        extra_cache = {}
+        with torch.no_grad():
+            extra_validation = evaluate_dense_or_empty(
+                params, extra_val, 8 if smoke else 64,
+                extra_plan["validation_query_seed"], extra_cache, "full"
+            )
+            extra_audit = audit_validation_worlds(params, extra_val, extra_cache)
+            extra_gate = _m1_gate(
+                extra_audit, config, min_relation_slot_accuracy,
+                min_relation_object_accuracy, min_relation_margin,
+                min_relation_read_object_accuracy,
+            )
+            extra_full = evaluate_dense_or_empty(
+                params, extra_test, dense_count,
+                extra_plan["full_query_seed"], extra_cache, "full"
+            )
+        replications.append({
+            "evaluation_seed": int(extra_seed),
+            "seed_plan": extra_plan,
+            "validation_full": extra_validation,
+            "m1_validation_audit": extra_audit,
+            "m1_acceptance": extra_gate,
+            "full": extra_full,
+        })
     after = parameter_sha256(params)
     assert before == after
     wrong = paired["wrong"]
@@ -235,17 +383,28 @@ def run_evaluation(
         "test_world_count": len(test_worlds),
         "test_world_seeds": [world["seed"] for world in test_worlds],
         "validation_world_count": len(val_worlds),
+        "validation_world_seeds": [world["seed"] for world in val_worlds],
         "evaluation_config": {
             "dense_queries_per_mode": dense_count,
             "oracle_queries": oracle_count,
             "counterfactual_trials": cf_count,
             "smoke": evaluation_smoke,
+            "fresh_seed_contract": "generate and record new val/test seeds; never tune on test",
+            "evaluation_seed": evaluation_seed,
+            "reevaluation_seeds": [int(seed) for seed in extra_seeds],
+            "generated_reevaluation_seeds": generated_reevaluation_seeds,
+            "requested_reevaluation_count": int(reevaluation_count),
+            "audit_failure_allowed": bool(allow_audit_failure),
         },
         "source_sha256": source_tree_sha256(),
         "config": config,
         "parameter_sha256_before": before,
         "parameter_sha256_after": after,
         "validation_full": validation,
+        "m1_validation_audit": validation_audit,
+        "m1_acceptance": gate,
+        "m1_replications": replications,
+        "m1_replication_summary": _m1_replication_summary(replications),
         "full": full,
         "oracle": oracle,
         "no": no,
@@ -260,6 +419,11 @@ def run_evaluation(
     write_json(os.path.join(output_dir, "results.json"), results)
     with open(os.path.join(output_dir, "REPORT.md"), "w", encoding="utf-8") as handle:
         handle.write(_report(results, checkpoint))
+    if not allow_audit_failure and not results["m1_replication_summary"]["all_accepted"]:
+        raise RuntimeError(
+            "M1 validation audit rejected evaluation; see results.json "
+            "(use --allow-audit-failure only for diagnostic/smoke runs)"
+        )
     return results
 
 
@@ -273,14 +437,44 @@ def main():
                         help="Override full and no-memory query counts")
     parser.add_argument("--oracle-queries", type=int, default=None)
     parser.add_argument("--counterfactual-trials", type=int, default=None)
+    parser.add_argument("--evaluation-seed", type=int, default=None,
+                        help="Replay one recorded fresh val/test plan; default is fresh")
+    parser.add_argument("--reevaluation-seeds", default=None,
+                        help="Comma-separated additional fresh-plan seeds for dense re-evaluation")
+    parser.add_argument("--reevaluation-count", type=int, default=0,
+                        help="Generate and record this many additional fresh evaluation seeds")
+    parser.add_argument("--min-relation-slot-accuracy", type=float, default=None)
+    parser.add_argument("--min-relation-object-accuracy", type=float, default=None)
+    parser.add_argument("--min-relation-read-object-accuracy", type=float, default=None)
+    parser.add_argument("--min-relation-margin", type=float, default=None)
+    parser.add_argument("--allow-audit-failure", action="store_true",
+                        help="Return rejected diagnostic results instead of raising")
+    parser.add_argument("--require-audit-gate", action="store_true",
+                        help="Deprecated: audit enforcement is already the default")
     args = parser.parse_args()
+    if args.require_audit_gate and args.allow_audit_failure:
+        parser.error("--require-audit-gate conflicts with --allow-audit-failure")
+    reevaluation_seeds = (
+        None if not args.reevaluation_seeds else
+        [int(value) for value in args.reevaluation_seeds.split(",")]
+    )
     results = run_evaluation(
         args.checkpoint, args.output_dir, args.device, args.smoke,
         dense_queries=args.dense_queries,
         oracle_queries=args.oracle_queries,
         counterfactual_trials=args.counterfactual_trials,
+        evaluation_seed=args.evaluation_seed,
+        reevaluation_seeds=reevaluation_seeds,
+        min_relation_slot_accuracy=args.min_relation_slot_accuracy,
+        min_relation_object_accuracy=args.min_relation_object_accuracy,
+        min_relation_margin=args.min_relation_margin,
+        require_audit_gate=args.require_audit_gate or None,
+        min_relation_read_object_accuracy=args.min_relation_read_object_accuracy,
+        allow_audit_failure=args.allow_audit_failure,
+        reevaluation_count=args.reevaluation_count,
     )
     print("full answer accuracy:", results["full"]["answer_accuracy"])
+    print("M1 gate:", results["m1_acceptance"])
     print("results:", os.path.join(args.output_dir or os.path.dirname(args.checkpoint), "results.json"))
 
 

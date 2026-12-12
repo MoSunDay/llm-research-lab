@@ -3,6 +3,7 @@
 import torch
 import torch.nn.functional as F
 
+from m1_losses import balanced_group_mean, relation_auxiliary_losses, relation_isotropy_loss
 from memory import read_hop
 
 
@@ -39,13 +40,50 @@ def forward_batch(memory, params, batch, teacher_forcing):
     }
 
 
-def training_losses(memory, params, batch):
+def training_losses(memory, params, batch, config=None):
+    """Balance every objective by world x relation and expose M1 components."""
+    config = {} if config is None else dict(config)
     output = forward_batch(memory, params, batch, teacher_forcing=True)
-    hop1_loss = F.cross_entropy(output["hop1"]["logits"], batch["r1"])
-    hop2_loss = F.cross_entropy(output["hop2"]["logits"], batch["r2"])
-    answer_loss = F.cross_entropy(output["logits"], batch["correct_slot"])
-    total = hop1_loss + hop2_loss + answer_loss
-    return {"total": total, "hop1": hop1_loss, "hop2": hop2_loss, "answer": answer_loss}
+    common = {
+        "minimum_margin": float(config.get("min_logit_margin", 1.0)),
+        "world_ids": batch.get("world_ids"),
+    }
+    hop1 = relation_auxiliary_losses(
+        output["hop1"], memory, params, batch["start"], batch["r1"],
+        dict(common, prefix="hop1"),
+    )
+    hop2 = relation_auxiliary_losses(
+        output["hop2"], memory, params, batch["middle"], batch["r2"],
+        dict(common, prefix="hop2"),
+    )
+    answer_per_row = F.cross_entropy(
+        output["logits"], batch["correct_slot"], reduction="none"
+    )
+    answer_loss = balanced_group_mean(answer_per_row, batch["r2"], batch.get("world_ids"))
+    slot_weight = float(config.get("slot_loss_weight", 1.0))
+    object_weight = float(config.get("object_loss_weight", 1.0))
+    margin_weight = float(config.get("hard_negative_loss_weight", 1.0))
+    answer_weight = float(config.get("answer_loss_weight", 1.0))
+    isotropy_weight = float(config.get("relation_isotropy_loss_weight", 0.0))
+    total = answer_weight * answer_loss
+    total = total + slot_weight * (hop1["hop1_slot"] + hop2["hop2_slot"])
+    total = total + object_weight * (hop1["hop1_object"] + hop2["hop2_object"])
+    total = total + margin_weight * (
+        hop1["hop1_hard_negative"] + hop2["hop2_hard_negative"]
+    )
+    if isotropy_weight > 0.0:
+        iso_loss = relation_isotropy_loss(
+            memory["entity_vectors"], params,
+            probe_count=int(config.get("isotropy_probe_count", 64)),
+            seed=config.get("isotropy_seed"),
+        )
+        total = total + isotropy_weight * iso_loss
+    else:
+        iso_loss = torch.zeros((), dtype=total.dtype, device=total.device)
+    result = dict(hop1)
+    result.update(hop2)
+    result.update({"answer": answer_loss, "relation_isotropy": iso_loss, "total": total})
+    return result
 
 
 def activation_shapes(output, candidates):
