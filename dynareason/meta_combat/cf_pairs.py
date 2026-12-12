@@ -196,9 +196,9 @@ def mutate_ruleset_irrelevant(state, ruleset, actor_uid, seed=0):
     return rs_irr, irr_samp
 
 
-def generate_cf_triplet_sample(seed, scale="3v3"):
+def generate_cf_triplet_sample(seed, scale="3v3", min_margin=0.0):
     """Generate one verified (base, cf_flip, irrelevant_edit) combat decision triplet."""
-    for attempt in range(8):
+    for attempt in range(20):
         w_seed = int(seed) * 11 + attempt
         rs = generate_procedural_ruleset(w_seed, scale=scale)
         st = init_battle_state(rs, state_seed=int(seed) * 37 + attempt, randomize_midgame=True)
@@ -209,6 +209,10 @@ def generate_cf_triplet_sample(seed, scale="3v3"):
         base_s = compute_oracle_sample(st, rs, actor_uid=uid)
         if base_s is None or len(base_s["legal_actions"]) < 3:
             continue
+        if min_margin > 0.0:
+            bs_sc = sorted(base_s["action_scores"], reverse=True)
+            if (bs_sc[0] - bs_sc[1]) < float(min_margin):
+                continue
         rs_cf, cf_s, mtype = mutate_ruleset_cf(st, rs, uid, base_s, seed=w_seed)
         if rs_cf is None or cf_s is None:
             continue
@@ -216,6 +220,10 @@ def generate_cf_triplet_sample(seed, scale="3v3"):
             continue
         if cf_s["legal_actions"] != base_s["legal_actions"]:
             continue
+        if min_margin > 0.0:
+            cs_sc = sorted(cf_s["action_scores"], reverse=True)
+            if (cs_sc[0] - cs_sc[1]) < float(min_margin):
+                continue
         rs_irr, irr_s = mutate_ruleset_irrelevant(st, rs, uid, seed=w_seed)
         if irr_s is None or irr_s["best_action"] != base_s["best_action"]:
             continue

@@ -24,11 +24,11 @@ from dynareason.meta_combat import (
 
 
 def _gen_triplet_chunk(args):
-    base_seed, count, scale = args
+    base_seed, count, scale, min_margin = args
     sym_cache = {}
     out = []
     for i in range(count):
-        tr = generate_cf_triplet_sample(base_seed + i, scale=scale)
+        tr = generate_cf_triplet_sample(base_seed + i, scale=scale, min_margin=min_margin)
         out.append({
             "mutation_type": tr["mutation_type"],
             "base": featurize_combat_instance(tr["state"], tr["base_rs"], tr["base_oracle"], sym_cache),
@@ -38,10 +38,10 @@ def _gen_triplet_chunk(args):
     return out
 
 
-def build_cf_triplet_pool(n_triplets, base_seed, scale="3v3", workers=16):
+def build_cf_triplet_pool(n_triplets, base_seed, scale="3v3", workers=16, min_margin=0.0):
     w_n = max(1, min(int(workers), os.cpu_count() or 1))
     if n_triplets < 64 or w_n == 1:
-        return _gen_triplet_chunk((base_seed, n_triplets, scale))
+        return _gen_triplet_chunk((base_seed, n_triplets, scale, float(min_margin)))
     per = (n_triplets + w_n - 1) // w_n
     jobs = []
     rem = n_triplets
@@ -49,7 +49,7 @@ def build_cf_triplet_pool(n_triplets, base_seed, scale="3v3", workers=16):
         c = min(per, rem)
         if c <= 0:
             break
-        jobs.append((base_seed + wi * 50000, c, scale))
+        jobs.append((base_seed + wi * 50000, c, scale, float(min_margin)))
         rem -= c
     pool = []
     with ProcessPoolExecutor(max_workers=len(jobs)) as ex:

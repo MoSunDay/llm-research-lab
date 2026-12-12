@@ -10,6 +10,11 @@ from .combat_featurizer import (
 from .combat_model import (
     forward_combat_reasoner, freeze_combat_reasoner, init_combat_reasoner,
 )
+from .eval_meta import (
+    full_audit_meta_v1, neural_team_actions_10v10,
+    play_10v10_match_vs_heuristic, render_meta_v1_markdown,
+    static_heuristic_team_actions,
+)
 from .meta_losses import (
     balanced_tactic_loss, compute_joint_meta_loss, disjoint_invariance_loss,
     distill_policy_value_loss, masked_log_softmax_probs, mechanics_dynamics_loss,
@@ -23,6 +28,7 @@ from .sim_engine import (
     battle_state_hash, clone_battle_state, estimate_action_mechanics,
     evaluate_state_value, init_battle_state, legal_actions_for_unit, resolve_turn,
 )
+from .train_meta import run_curriculum_meta_training
 from .sim_oracle import (
     batch_generate_oracle_samples, compute_oracle_sample, greedy_team_actions,
     random_team_actions, score_action_1ply, sm_mcts_oracle,
@@ -42,4 +48,7 @@ __all__ = [
     "masked_log_softmax_probs", "balanced_tactic_loss", "distill_policy_value_loss",
     "paired_cf_flip_loss", "disjoint_invariance_loss", "mechanics_dynamics_loss",
     "compute_joint_meta_loss",
+    "static_heuristic_team_actions", "neural_team_actions_10v10",
+    "play_10v10_match_vs_heuristic", "full_audit_meta_v1", "render_meta_v1_markdown",
+    "run_curriculum_meta_training",
 ]

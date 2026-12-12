@@ -136,6 +136,15 @@ def mechanics_dynamics_loss(aux_out, batch):
         aux_out["dmg_pred"], batch["gt_dmg"], reduction="none",
     ) * cm).sum() / den_c
     total = l_spd + l_cnt + l_shd + l_lth + l_dmg
+    if "score_pred" in aux_out and "gt_scores" in batch:
+        # Center per-battle scores across legal actions for scale-clean regression
+        gt_sc = batch["gt_scores"]
+        gt_mean = (gt_sc * cm).sum(dim=-1, keepdim=True) / cm.sum(dim=-1, keepdim=True).clamp_min(1.0)
+        pr_sc = aux_out["score_pred"]
+        pr_mean = (pr_sc * cm).sum(dim=-1, keepdim=True) / cm.sum(dim=-1, keepdim=True).clamp_min(1.0)
+        l_sc_abs = (F.smooth_l1_loss(pr_sc, gt_sc, reduction="none") * cm).sum() / den_c
+        l_sc_rel = (F.smooth_l1_loss(pr_sc - pr_mean, gt_sc - gt_mean, reduction="none") * cm).sum() / den_c
+        total = total + 1.0 * l_sc_abs + 1.0 * l_sc_rel
     return total, {
         "mech_spd": l_spd.detach(), "mech_cnt": l_cnt.detach(),
         "mech_lth": l_lth.detach(), "mech_dmg": l_dmg.detach(),

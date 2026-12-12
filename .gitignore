@@ -67,3 +67,4 @@ __pycache__/
 **/__pycache__/
 link_repos
 dynareason/m3_synth/*.pt
+dynareason/meta_combat/*.pt

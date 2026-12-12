@@ -148,6 +148,7 @@ def compute_oracle_sample(state, ruleset, actor_uid=None, temp=0.35):
         "actor_uid": actor_uid,
         "legal_actions": legal,
         "pi_oracle": pi,
+        "action_scores": scores,
         "best_idx": best_i,
         "best_action": legal[best_i],
         "v_oracle": v_oracle,
