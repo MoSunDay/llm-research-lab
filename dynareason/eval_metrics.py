@@ -21,7 +21,7 @@ def _hash_one_value(value):
             t = t.cpu()
         t = t.contiguous()
         h.update(("%s|%s|" % (t.dtype, tuple(t.shape))).encode("ascii"))
-        h.update(memoryview(t.view(torch.uint8).numpy()))
+        h.update(memoryview(t.reshape(-1).view(torch.uint8).numpy()))
         return h.hexdigest()
     if isinstance(value, (bytes, bytearray, memoryview)):
         h.update(b"bytes|")
@@ -49,7 +49,7 @@ def core_parameter_hashes(params):
     if len(cuda_devs) == 1:
         cuda_names = [n for n in names if isinstance(params[n], torch.Tensor) and params[n].is_cuda]
         if len(cuda_names) > 1:
-            chunks = [params[n].detach().contiguous().view(torch.uint8).reshape(-1) for n in cuda_names]
+            chunks = [params[n].detach().reshape(-1).contiguous().view(torch.uint8) for n in cuda_names]
             packed_cpu = torch.cat(chunks, dim=0).cpu().numpy()
             offset = 0
             for n, ch in zip(cuda_names, chunks):
