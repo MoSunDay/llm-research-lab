@@ -12,19 +12,26 @@ import socket
 import torch
 
 
-def _tensor_raw_bytes(value):
-    """Extract deterministic raw bytes from a torch.Tensor, bytes, or numeric sequence."""
+def _hash_one_value(value):
+    """Zero-copy deterministic SHA-256 for a Tensor, bytes, or numeric value."""
+    h = hashlib.sha256()
     if isinstance(value, torch.Tensor):
-        t = value.detach().cpu().contiguous()
-        meta = ("%s|%s|" % (t.dtype, tuple(t.shape))).encode("ascii")
-        return meta + t.view(torch.uint8).numpy().tobytes()
+        t = value.detach()
+        if t.device.type != "cpu":
+            t = t.cpu()
+        t = t.contiguous()
+        h.update(("%s|%s|" % (t.dtype, tuple(t.shape))).encode("ascii"))
+        h.update(memoryview(t.view(torch.uint8).numpy()))
+        return h.hexdigest()
     if isinstance(value, (bytes, bytearray, memoryview)):
-        return b"bytes|" + bytes(value)
+        h.update(b"bytes|")
+        h.update(value)
+        return h.hexdigest()
     if isinstance(value, (int, float)):
-        return ("scalar|%r" % float(value)).encode("ascii")
+        h.update(("scalar|%r" % float(value)).encode("ascii"))
+        return h.hexdigest()
     if isinstance(value, (list, tuple)):
-        t = torch.as_tensor(value)
-        return _tensor_raw_bytes(t)
+        return _hash_one_value(torch.as_tensor(value))
     raise TypeError("unsupported parameter value type: %s" % type(value).__name__)
 
 
@@ -32,11 +39,34 @@ def core_parameter_hashes(params):
     """Return per-tensor SHA-256 map and aggregate core_parameter_sha256."""
     if not isinstance(params, dict):
         raise ValueError("core params must be a dict[str, Tensor]")
+    names = sorted(params)
+    # Single packed D2H copy when multiple tensors live on the same CUDA device
+    cuda_devs = {
+        params[n].device for n in names
+        if isinstance(params[n], torch.Tensor) and params[n].is_cuda
+    }
+    cpu_views = {}
+    if len(cuda_devs) == 1:
+        cuda_names = [n for n in names if isinstance(params[n], torch.Tensor) and params[n].is_cuda]
+        if len(cuda_names) > 1:
+            chunks = [params[n].detach().contiguous().view(torch.uint8).reshape(-1) for n in cuda_names]
+            packed_cpu = torch.cat(chunks, dim=0).cpu().numpy()
+            offset = 0
+            for n, ch in zip(cuda_names, chunks):
+                size = int(ch.numel())
+                cpu_views[n] = (params[n].dtype, tuple(params[n].shape), memoryview(packed_cpu[offset:offset + size]))
+                offset += size
     per_param = {}
     agg = hashlib.sha256()
-    for name in sorted(params):
-        raw = _tensor_raw_bytes(params[name])
-        h = hashlib.sha256(raw).hexdigest()
+    for name in names:
+        if name in cpu_views:
+            dt, shp, mv = cpu_views[name]
+            hh = hashlib.sha256()
+            hh.update(("%s|%s|" % (dt, shp)).encode("ascii"))
+            hh.update(mv)
+            h = hh.hexdigest()
+        else:
+            h = _hash_one_value(params[name])
         per_param[name] = h
         agg.update(name.encode("utf-8"))
         agg.update(b":")
