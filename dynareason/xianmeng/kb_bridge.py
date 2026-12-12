@@ -67,9 +67,12 @@ def _build_entity_arrays(req, compiled_kb):
         alive = 1.0 if u.get("alive", False) else 0.0
         sealed = 1.0 if any(("seal" in k or "chaos" in k) and ("immune" not in k) for k in st_keys) else 0.0
         anti_rev = 1.0 if any("forbid_revive" in k or "anti_revive" in k for k in st_keys) else 0.0
-        burn = 1.0 if any("patk_up" in k or "matk_up" in k or "burn" in k for k in st_keys) else 0.0
+        soul_burned = bool(u.get("soul_burned", False)) or any("soul_burn" in k for k in st_keys)
+        burn = 1.0 if (soul_burned or any("patk_up" in k or "matk_up" in k or "burn" in k for k in st_keys)) else 0.0
         med_u = float(u.get("turn_medicines_taken", 0))
 
+        ps_map = compiled_kb.get("pet_skill_tags", {})
+        rel_tag_set = set(compiled_kb.get("rel_tags", ()))
         tags = []
         if any("stealth" in k for k in st_keys) or u.get("is_stealthed", False):
             tags.append("stealth")
@@ -78,7 +81,14 @@ def _build_entity_arrays(req, compiled_kb):
         if any("phys_immune" in k for k in st_keys):
             tags.append("phys_immune")
         traits = [str(t).lower() for t in (u.get("pet_traits", []) or [])]
-        if any("perception" in t for t in traits):
+        pskills = [str(s).lower() for s in (u.get("pet_skills", []) or [])]
+        for sk_id in pskills + traits:
+            for tg in ps_map.get(sk_id, ()):
+                if tg not in tags:
+                    tags.append(tg)
+            if sk_id in rel_tag_set and sk_id not in tags:
+                tags.append(sk_id)
+        if any("perception" in t for t in traits) and "perception" not in tags:
             tags.append("perception")
         if not tags:
             tags.append(cls_id.lower())
@@ -103,9 +113,15 @@ def _build_entity_arrays(req, compiled_kb):
             mp = 600.0 / sc["mp_div"]
             is_sup = cls_id.lower() in sc.get("support_classes", ())
             rage = 0.0 if is_pet else min(140.0, 25.0 + 95.0 * (1.0 - raw_hp_ratio) + (45.0 if is_sup else 0.0))
-        # Symmetric KB rule (max_battle_summons > 0): replaceable non-stealthed pets carry
-        # replacement-adjusted effective HP pool on BOTH sides, so buffs/wards/focus prioritize win-condition heroes!
-        if is_pet and alive > 0.5 and sc.get("max_battle_summons", 0.0) > 0.0 and (not u.get("is_stealthed", False)):
+        # KB global rule burn_stat_bonus_pct (0% in v2.2, +10% in v3.0): soul-burned flagship pets
+        # gain +10% combat threat and are non-disposable core assets on both ally & enemy sides!
+        burn_bonus = float(compiled_kb["glob_base"][3])
+        is_burned_core = bool(soul_burned and burn_bonus > 0.0)
+        if is_burned_core:
+            atk = atk * (1.0 + burn_bonus)
+        # Symmetric KB rule (max_battle_summons > 0): ordinary non-stealthed, non-burned pets carry
+        # replacement-adjusted effective HP pool on BOTH sides, prioritizing heroes & soul-burned cores!
+        if is_pet and alive > 0.5 and sc.get("max_battle_summons", 0.0) > 0.0 and (not u.get("is_stealthed", False)) and (not is_burned_core):
             rep_add = 0.85 * 4600.0
             hp = hp + rep_add
             mhp = mhp + rep_add

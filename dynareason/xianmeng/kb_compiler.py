@@ -131,9 +131,12 @@ def _compile_effect_card_vector(card_id, payload, sym_cache, mp_div):
 
     eff_kinds = {str(e.get("kind", "")).lower() for e in effects}
     ep0 = effects[0].get("params", {}) if effects else {}
+    ep_act = next((e.get("params", {}) for e in effects if isinstance(e.get("params"), dict) and "skill_kind" in e["params"]), ep0)
     eff_statuses = {str((e.get("params") or {}).get("status", "")).lower() for e in effects}
-    eff_key = str(ep0.get("effect_key", "")).lower()
-    sk = str(ep0.get("skill_kind", ep0.get("category", ""))).lower()
+    eff_key = str(ep0.get("effect_key", "") or ep_act.get("effect_key", "")).lower()
+    sk = str(ep_act.get("skill_kind", ep0.get("category", ""))).lower()
+    if raw_mult <= 0.5 and float(ep_act.get("power_pct", 0.0)) >= 50.0:
+        raw_mult = float(ep_act["power_pct"]) / 100.0
     restr = payload.get("restrictions", {}) or {}
     t_count = max(1, int(tf.get("count", 1)))
     t_side = str(tf.get("side", "enemy")).lower()
@@ -144,7 +147,7 @@ def _compile_effect_card_vector(card_id, payload, sym_cache, mp_div):
     if ep0.get("rest_after_use") or restr.get("rest_after_use"):
         cd = max(cd, 1.0)
     spd_mod = float(costs.get("speed_factor", 1.0)) - 1.0
-    def_ign = float(ep0.get("ignore_def_pct", 0.0)) / 100.0
+    def_ign = max(float(ep0.get("ignore_def_pct", 0.0)), float(ep_act.get("ignore_def_pct", 0.0))) / 100.0
     if "armor_pierce" in eff_key or "armor_shred" in tags_s:
         def_ign = max(def_ign, 0.45)
     shd_prc = 0.55 if ("shield_break" in tags_s or "pierce" in eff_key or any("vs_shield" in st for st in eff_statuses)) else 0.0
@@ -155,7 +158,7 @@ def _compile_effect_card_vector(card_id, payload, sym_cache, mp_div):
     ign_med_dec = 0.0
 
     is_rev = ("revive" in eff_kinds) or bool(ep0.get("can_revive")) or ("revive" in eff_key) or ("dead" in t_tags)
-    is_rage = ("drain_rage" in eff_key) or ("drain_rage" in tags_s)
+    is_rage = ("drain_rage" in eff_key) or ("drain_rage" in tags_s) or ("rage_drain" in tags_s)
     is_cln = (t_side != "enemy") and (
         ("dispel" in eff_kinds) or (sk in ("cleanse", "cleanse_seal"))
         or ("cleanse_seal" in tags_s) or ("cleanse_all" in eff_statuses)
@@ -172,11 +175,14 @@ def _compile_effect_card_vector(card_id, payload, sym_cache, mp_div):
     )
     is_atk = (t_side == "enemy") and (not is_charge_or_stance) and (not is_buff_only) and (
         sk in ("physical_attack", "magic_attack")
+        or any(k in tags_s for k in ("phys_single", "phys_aoe", "magic_single", "magic_aoe", "adaptive_attack"))
         or ("strike" in eff_key) or ("damage" in eff_key) or ("pierce" in eff_key)
     )
 
-    dmg_stat = "magic" if (sk == "magic_attack" or any("magic" in t for t in tags_s) or "magic" in eff_key) else (
-        "phys" if (sk == "physical_attack" or any("phys" in t for t in tags_s) or "phys" in eff_key) else "best"
+    dmg_stat = "best" if ("adaptive_attack" in tags_s) else (
+        "magic" if (sk == "magic_attack" or any("magic" in t for t in tags_s) or "magic" in eff_key) else (
+            "phys" if (sk == "physical_attack" or any("phys" in t for t in tags_s) or "phys" in eff_key) else "best"
+        )
     )
 
     if is_rev:
@@ -185,7 +191,7 @@ def _compile_effect_card_vector(card_id, payload, sym_cache, mp_div):
         heal = min(2.2, base_r * (1.8 if t_count > 1 else 1.0))
         ign_med_dec = 1.0
         t_side = "ally"
-    elif is_rage:
+    elif is_rage and not is_atk:
         a_rage = 1.0
         pwr = 0.05
         t_side = "enemy"
@@ -213,6 +219,8 @@ def _compile_effect_card_vector(card_id, payload, sym_cache, mp_div):
     elif is_shd:
         if any("immune" in st for st in eff_statuses):
             shd = 0.85  # full damage-channel immunity shield
+        elif "auto_protect" in tags_s:
+            shd = 0.72  # shield + first-hit intercept damage reduction
         else:
             shd = max(0.38, min(0.65, raw_mult * 0.65 if (0.20 < raw_mult <= 2.0) else 0.48))
         t_side = "ally"
@@ -228,6 +236,8 @@ def _compile_effect_card_vector(card_id, payload, sym_cache, mp_div):
             t_count = int(eff_tc)
         if is_seal:
             a_seal = 1.0
+        if is_rage:
+            a_rage = 1.0
     elif "mana" in eff_kinds or "restore_mp" in tags_s or sk == "cleanse_debuff":
         heal = 0.02
         mp_cost = max(mp_cost, 25.0)
@@ -242,6 +252,8 @@ def _compile_effect_card_vector(card_id, payload, sym_cache, mp_div):
     primary_tag = "neutral"
     if "perception_hit" in tags_s:
         primary_tag = "perception"
+    elif "no_combo_no_counter" in tags_s:
+        primary_tag = "anti_counter"
     elif shd_prc > 0.0:
         primary_tag = "shield_break"
     elif tags:
@@ -332,12 +344,46 @@ def compile_xianmeng_kb_v2(kb_path, frozen_params, cfg, device="cuda:1", kb_dict
         ("anti_revive", "anti_revive", "anti_revive", 1.0),
         ("thorns", "thorns", "thorns", 0.20),
     ]
+    med_bypass_skills = set()
+    edge_seen = set((e[0], e[1], e[2]) for e in edges)
     for r in recs:
         if r.get("kind") == "relation_edge":
             p = r.get("payload", {})
             rel = str(p.get("relation", ""))
+            mod = p.get("modifiers", {}) or {}
+            if rel == "ignores" and "medicine_resistance" in str(p.get("object", "")):
+                subj = str(p.get("subject", ""))
+                med_bypass_skills.add(subj.split(":", 1)[-1])
             if rel in KB_PRED_TO_IDX:
-                edges.append((str(p.get("subject", "")), rel, str(p.get("object", "")), float(p.get("weight", 0.35))))
+                w = float(p.get("weight", 0.35))
+                s_tag, o_tag = mod.get("src_tag"), mod.get("dst_tag")
+                if s_tag and o_tag:
+                    k_e = (str(s_tag), rel, str(o_tag))
+                    if k_e not in edge_seen:
+                        edge_seen.add(k_e)
+                        edges.append((k_e[0], k_e[1], k_e[2], w))
+                k_raw = (str(p.get("subject", "")), rel, str(p.get("object", "")))
+                if k_raw not in edge_seen:
+                    edge_seen.add(k_raw)
+                    edges.append((k_raw[0], k_raw[1], k_raw[2], w))
+    rel_tags = set()
+    for su, _pr, ob, _w in edges:
+        rel_tags.add(su)
+        rel_tags.add(ob)
+    pet_skill_tags = {}
+    for r in recs:
+        if r.get("kind") != "effect_card":
+            continue
+        p = r.get("payload", {})
+        if str(p.get("category", "")) != "pet_skill":
+            continue
+        cid = str(p.get("card_id", ""))
+        matched = [str(t).lower() for t in (p.get("tags", []) or []) if str(t).lower() in rel_tags]
+        if matched:
+            pet_skill_tags[cid] = matched
+            fam = str((p.get("restrictions") or {}).get("family_id", ""))
+            if fam and fam not in pet_skill_tags:
+                pet_skill_tags[fam] = matched
     kb_facts = np.zeros((len(edges), KB_FACT_DIM), dtype=np.float32)
     kb_mask = np.ones((len(edges),), dtype=np.bool_)
     for ri, (su, pr, ob, amp) in enumerate(edges):
@@ -378,4 +424,47 @@ def compile_xianmeng_kb_v2(kb_path, frozen_params, cfg, device="cuda:1", kb_dict
         "c_sym": c_sym, "c_tag": c_tag, "c_num": c_num,
         "kb_facts": kb_facts, "kb_mask": kb_mask,
         "glob_base": glob_base, "scales": scales, "sym_cache": sym_cache,
+        "rel_tags": sorted(rel_tags), "pet_skill_tags": pet_skill_tags,
+        "med_bypass_skills": sorted(med_bypass_skills),
     }
+
+
+def compile_xianmeng_toml_v30(toml_dir, frozen_params, cfg, device="cuda:1", release="v3.0"):
+    """Fast end-to-end raw TOML -> Typed Rule-KB v2 records -> Tier-1 dynamic weights (< 80ms)."""
+    from dynareason.extractors.xianmeng_combat import extract_classes, extract_pet_skills, extract_pets
+    from dynareason.extractors.xianmeng_systems import (
+        extract_artifacts, extract_enlightenment, extract_equipment_and_gems,
+        extract_formations, extract_medicines,
+    )
+    from dynareason.extractors.xianmeng_toml import load_xianmeng_tomls
+
+    include_v30 = release == "v3.0"
+    v30_time = 30 if include_v30 else 22
+    t0 = time.perf_counter()
+    tables, manifest = load_xianmeng_tomls(toml_dir)
+    t_toml = (time.perf_counter() - t0) * 1000.0
+    recs = []
+    recs.extend(extract_classes(tables["classes.toml"], valid_time=22))
+    recs.extend(extract_pets(
+        tables["pets.toml"], tables["pets_offense.toml"], tables["pets_support.toml"],
+        include_v30=include_v30, valid_time=22, v30_time=v30_time,
+    ))
+    if include_v30:
+        recs.extend(extract_pet_skills(
+            tables["pet_skills_general.toml"], tables["pet_skills_special.toml"], valid_time=v30_time,
+        ))
+    recs.extend(extract_artifacts(tables["artifacts.toml"], valid_time=22))
+    recs.extend(extract_enlightenment(tables["enlightenment.toml"], valid_time=22))
+    recs.extend(extract_medicines(tables["medicines.toml"], valid_time=22))
+    recs.extend(extract_formations(tables["party_formation.toml"], valid_time=22))
+    recs.extend(extract_equipment_and_gems(
+        tables["equipment.toml"], tables["gems.toml"],
+        include_v30=include_v30, valid_time=22, v30_time=v30_time,
+    ))
+    t_ext = (time.perf_counter() - t0) * 1000.0 - t_toml
+    ckb = compile_xianmeng_kb_v2("toml:%s" % release, frozen_params, cfg, device=device, kb_dict={"records": recs})
+    ckb["toml_parse_ms"] = round(t_toml, 3)
+    ckb["record_extract_ms"] = round(t_ext, 3)
+    ckb["total_toml_compile_ms"] = round((time.perf_counter() - t0) * 1000.0, 3)
+    ckb["source_manifest"] = manifest
+    return ckb
