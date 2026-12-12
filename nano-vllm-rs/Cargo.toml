@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/nvllm-models", "crates/nvllm-engine", "crates/snake-gpt2"]
+members = ["crates/nvllm-models", "crates/nvllm-engine", "crates/snake-gpt2", "crates/nvllm-dynareason"]
 
 [workspace.package]
 version = "0.0.1"
