@@ -298,3 +298,61 @@ def render_meta_v1_markdown(payload):
         ))
     lines += ["", "- **Per-Tactic `10v10` Accuracy (`T=8`)**: `%s`" % json.dumps(sc["T=8"]["per_tactic"], sort_keys=True)]
     return "\n".join(lines) + "\n"
+
+
+def render_meta_rl_markdown(payload):
+    a = payload["audit"]
+    h2h = a["h2h_vs_v1"]
+    t8 = a["unseen_10v10_t8"]
+    v1 = a["v1_baseline"]["unseen_10v10_t8"]
+    lines = [
+        "# DynaReason-v2-MetaRL Frozen-KB-Randomization Self-Play Report (TODO #16)",
+        "",
+        "- **Source SHA256**: `%s`" % payload["source_tree_sha256"],
+        "- **Base Anchor (`DynaReason-v1-Meta`)**: `SHA256=%s`" % a["v1_baseline"]["parameter_sha256"][:16],
+        "- **Promoted Core (`DynaReason-v2-MetaRL`)**: `%d` params (`%.3fM <= 8M`), `SHA256=%s`, `optimizer_steps == 0`" % (
+            payload["param_summary"]["total_params"], payload["param_summary"]["total_params"] / 1e6,
+            a["parameter_sha256"][:16],
+        ),
+        "- **Meta-RL Runtime**: `%.1fs` on `%s` (`%d` iterations, Masked Autoregressive PPO + Dynamic KL Anchor + Paired CF Aux)" % (
+            payload["rl_seconds"], payload["device"], len(payload["history"]),
+        ),
+        "",
+        "## 1. Dual-Gate Checkpoint Promotion Audit (Strictly Unseen `10v10` Worlds)",
+        "",
+        "| Gate | `v1-Meta` | `v2-MetaRL` | Threshold | Status |",
+        "|---|---:|---:|---|---|",
+        "| Unseen `10v10` H2H Win Rate (Side-Swapped) | 0.5000 | **%.4f** (%dW/%dL/%dD) | `>= 0.5800` | %s |" % (
+            h2h["win_rate"], h2h["wins"], h2h["losses"], h2h["draws"],
+            "PASS" if a["gates"]["h2h_winrate_ge_58pct"] else "FAIL",
+        ),
+        "| Unseen `10v10` Elo Delta vs `v1-Meta` | +0.0 | **%+.1f** | `> 0.0` | %s |" % (
+            h2h["elo_delta"], "PASS" if a["gates"]["elo_delta_positive"] else "FAIL",
+        ),
+        "| Unseen `10v10` CF Flip (Cond / Uncond) | %.4f / %.4f | **%.4f / %.4f** (`Δ=%+.4f`) | `>= 0.92 & Δ >= -0.01` | %s |" % (
+            v1["cf_flip_cond"], v1["cf_flip_uncond"], t8["cf_flip_cond"], t8["cf_flip_uncond"],
+            a["delta_cf_vs_v1"],
+            "PASS" if (a["gates"]["cf_flip_ge_92pct"] and a["gates"]["cf_non_degradation_ge_neg1pct"]) else "FAIL",
+        ),
+        "| Unseen `10v10` Disjoint Drift | %.4f | **%.4f** (KL=`%.6f`) | `< 0.0100` | %s |" % (
+            v1["disjoint_flip_rate"], t8["disjoint_flip_rate"], t8["disjoint_kl_mean"],
+            "PASS" if a["gates"]["disjoint_drift_lt_1pct"] else "FAIL",
+        ),
+        "| Unseen `10v10` Top-1 Endgame Acc (`T=8`) | %.4f | **%.4f** | info (`>= 0.90`) | %s |" % (
+            v1["top1_acc"], t8["top1_acc"], "PASS" if t8["top1_acc"] >= 0.90 else "WARN",
+        ),
+        "| Overkill Duplicate-Target Ratio (`10v10`) | %.4f | **%.4f** | lower = better coord | — |" % (
+            h2h["base_dup_target_ratio"], h2h["cand_dup_target_ratio"],
+        ),
+        "",
+        "## 2. Preserved Test-Time Compute Scaling (`T = 2 / 4 / 6 / 8`)",
+        "",
+        "| Loop Steps | Unseen `10v10` Top-1 | CF Flip (Cond) | CF Flip (Uncond) | Disjoint Drift |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for tk in ("T=2", "T=4", "T=6", "T=8"):
+        r = a["scaling"][tk]
+        lines.append("| **%s** | %.4f | %.4f | %.4f | %.4f |" % (
+            tk, r["top1_acc"], r["cf_flip_cond"], r["cf_flip_uncond"], r["disjoint_flip_rate"],
+        ))
+    return "\n".join(lines) + "\n"

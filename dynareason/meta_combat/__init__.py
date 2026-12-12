@@ -29,6 +29,8 @@ from .sim_engine import (
     evaluate_state_value, init_battle_state, legal_actions_for_unit, resolve_turn,
 )
 from .train_meta import run_curriculum_meta_training
+from .meta_ppo import check_dual_gate_promotion, run_meta_rl_selfplay
+from .meta_ppo_rollout import collect_selfplay_rollouts, evaluate_h2h_mirrored
 from .sim_oracle import (
     batch_generate_oracle_samples, compute_oracle_sample, greedy_team_actions,
     random_team_actions, score_action_1ply, sm_mcts_oracle,
@@ -51,4 +53,6 @@ __all__ = [
     "static_heuristic_team_actions", "neural_team_actions_10v10",
     "play_10v10_match_vs_heuristic", "full_audit_meta_v1", "render_meta_v1_markdown",
     "run_curriculum_meta_training",
+    "collect_selfplay_rollouts", "evaluate_h2h_mirrored",
+    "check_dual_gate_promotion", "run_meta_rl_selfplay",
 ]
