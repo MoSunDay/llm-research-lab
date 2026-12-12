@@ -23,6 +23,7 @@ from dynareason.xianmeng.kb_bridge import (
     decide_xianmeng_turn_zeroshot, load_frozen_dynareason_core,
 )
 from dynareason.xianmeng.kb_compiler import compile_xianmeng_kb_v2
+from dynareason.xianmeng.kb_patch_delta import apply_delta_patch_to_compiled_kb
 
 
 def _read_http_request(conn):
@@ -65,7 +66,8 @@ def serve_zeroshot_endpoint(ckpt_path, kb_path, host="127.0.0.1", port=18917,
     frozen, cfg, sha_before, dev = load_frozen_dynareason_core(ckpt_path, device=device)
     # Warm compile path once (JIT), then record clean H_phi(KB) compile telemetry
     _ = compile_xianmeng_kb_v2(kb_path, frozen, cfg, device=dev)
-    compiled_kb = compile_xianmeng_kb_v2(kb_path, frozen, cfg, device=dev)
+    base_compiled_kb = compile_xianmeng_kb_v2(kb_path, frozen, cfg, device=dev)
+    compiled_kb = base_compiled_kb
 
     ep_store = {}
     turn_lat_ms = []
@@ -111,15 +113,28 @@ def serve_zeroshot_endpoint(ckpt_path, kb_path, host="127.0.0.1", port=18917,
                     req = json.loads(body.decode("utf-8"))
                     new_kb_path = req.get("kb_path", kb_path)
                     new_kb_dict = req.get("kb_dict")
-                    compiled_kb = compile_xianmeng_kb_v2(
+                    base_compiled_kb = compile_xianmeng_kb_v2(
                         new_kb_path, frozen, cfg, device=dev, kb_dict=new_kb_dict,
                     )
+                    compiled_kb = base_compiled_kb
                     ep_store.clear()
                     _send_http_json(conn, 200, {
                         "ok": True, "compile_ms": compiled_kb["compile_ms"],
                         "active_records": compiled_kb["active_records"],
                         "num_cards": compiled_kb["num_cards"],
                         "compiled_weight_kb": compiled_kb["compiled_weight_kb"],
+                        "core_sha256": core_parameter_sha256(frozen),
+                    })
+                elif path == "/apply_delta" and method == "POST":
+                    req = json.loads(body.decode("utf-8"))
+                    compiled_kb = apply_delta_patch_to_compiled_kb(
+                        base_compiled_kb, req, frozen, cfg, device=dev,
+                    )
+                    ep_store.clear()
+                    _send_http_json(conn, 200, {
+                        "ok": True, "compile_ms": compiled_kb["compile_ms"],
+                        "patch_id": compiled_kb.get("patch_id", "delta"),
+                        "touched_cards": compiled_kb.get("touched_cards", 0),
                         "core_sha256": core_parameter_sha256(frozen),
                     })
                 elif path == "/stats":
