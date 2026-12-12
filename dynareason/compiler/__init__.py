@@ -20,6 +20,13 @@ from .skill_ops import (
     freeze_skill_op_params, init_skill_op_params, patch_kb_skill_ops,
 )
 
+from .episode_fast_weights import (
+    delta_rule_step, freeze_fast_weight_params, init_fast_weight_params,
+    new_episode_fast_weights, project_observation_to_kv, project_query_to_k,
+    query_episode_memory, read_fast_weights, reset_episode_fast_weights,
+    update_episode_fast_weights, write_observation_event,
+)
+
 __all__ = [
     "default_encoder_config", "hash_symbol", "encode_numeric",
     "encode_predicate_ast", "encode_kb_record", "encode_kb_records_batch",
@@ -34,4 +41,8 @@ __all__ = [
     "compile_skill_op_from_features", "compile_skill_op_rows",
     "apply_skill_operator", "eval_compiled_skill_op",
     "compile_kb_skill_ops", "patch_kb_skill_ops", "compare_compiled_skill_ops",
+    "init_fast_weight_params", "freeze_fast_weight_params", "new_episode_fast_weights",
+    "delta_rule_step", "read_fast_weights", "project_observation_to_kv",
+    "project_query_to_k", "update_episode_fast_weights", "write_observation_event",
+    "query_episode_memory", "reset_episode_fast_weights",
 ]

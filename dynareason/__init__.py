@@ -30,6 +30,12 @@ from .eval_metrics import (
 )
 from .eval_report import render_eval_markdown, write_eval_artifacts
 
+from .runtime_state import (
+    audit_three_tier_isolation, make_three_tier_runtime, make_tier0_frozen_core,
+    make_tier1_compiled_kb, make_tier2_episode_state, reset_tier2_episode,
+    step_tier2_kv, step_tier2_observation, swap_tier1_kb_weights,
+)
+
 __all__ = [
     "ACTIVE", "DELETED", "INVALIDATED", "RECORD_KINDS", "VALUE_TYPES",
     "CARD_CATEGORIES", "RULE_TYPES", "EFFECT_KINDS",
@@ -49,4 +55,7 @@ __all__ = [
     "core_parameter_hashes", "core_parameter_sha256", "diff_parameter_hashes",
     "kl_divergence", "latency_percentiles", "source_tree_sha256", "tensor_dict_footprint",
     "render_eval_markdown", "write_eval_artifacts",
+    "make_tier0_frozen_core", "make_tier1_compiled_kb", "make_tier2_episode_state",
+    "make_three_tier_runtime", "step_tier2_kv", "step_tier2_observation",
+    "swap_tier1_kb_weights", "reset_tier2_episode", "audit_three_tier_isolation",
 ]
