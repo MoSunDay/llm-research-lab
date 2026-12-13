@@ -22,6 +22,7 @@ from dynareason.meta_combat.combat_model import forward_combat_reasoner, freeze_
 
 CORE_FORMAT_VERSION = "dynareason-core-v1"
 ARCH_VERSION = "dynareason-v2-metarl-small-v1"
+MIXED_HEAD_FP16_PREFIXES = ("t1.op.w1", "t1.op.uv.w", "hd.cref.", "hd.val.")
 
 
 def sha256_bytes(data):
@@ -65,6 +66,21 @@ def quantize_core_params(params, quant_mode="fp16", include_hypernet=True):
             if v32.ndim >= 2:
                 q_tensors[k] = v32.to(torch.float16).contiguous()
                 q_entries[k] = {"scheme": "fp16", "shape": list(v32.shape)}
+            else:
+                q_tensors[k] = v32.contiguous()
+                q_entries[k] = {"scheme": "fp32", "shape": list(v32.shape)}
+        elif quant_mode == "int8_mixed_head":
+            keep_fp16 = any(k == pref or k.startswith(pref) for pref in MIXED_HEAD_FP16_PREFIXES)
+            if keep_fp16 and v32.ndim >= 2:
+                q_tensors[k] = v32.to(torch.float16).contiguous()
+                q_entries[k] = {"scheme": "fp16", "shape": list(v32.shape)}
+            elif v32.ndim >= 2 and v32.numel() >= 256:
+                v2 = v32.reshape(v32.shape[0], -1)
+                sc = v2.abs().amax(dim=1).clamp_min(1e-8) / 127.0
+                q = torch.clamp(torch.round(v2 / sc[:, None]), -127, 127).to(torch.int8).reshape(v32.shape)
+                q_tensors[k + ".qweight"] = q.contiguous()
+                q_tensors[k + ".scale"] = sc.to(torch.float32).contiguous()
+                q_entries[k] = {"scheme": "int8_per_channel", "shape": list(v32.shape)}
             else:
                 q_tensors[k] = v32.contiguous()
                 q_entries[k] = {"scheme": "fp32", "shape": list(v32.shape)}
