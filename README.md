@@ -61,7 +61,7 @@ serving as the correctness reference and design inspiration for the Rust work.
 
 Decouples universal reasoning (**5.157M frozen core**, FP16 `10.36 MB` / INT8 `5.30 MB`, `core_sha256 = 3646d61f...`, `optimizer_steps == 0`) from volatile domain rules compiled in a single forward pass into `.dkw` / `.dkwp` dynamic weight packages:
 
-- **Whitepaper**: [Architecture](docs/dynareason/ARCHITECTURE.md) · [Benchmarks (M0–M6)](docs/dynareason/BENCHMARKS.md) · [Failure Modes](docs/dynareason/FAILURE_MODES.md)
+- **Whitepaper**: [Architecture](docs/dynareason/ARCHITECTURE.md) · [Benchmarks (M0–M6)](docs/dynareason/BENCHMARKS.md) · [Failure Modes](docs/dynareason/FAILURE_MODES.md) · [Iteration Retro & Checklist](docs/dynareason/ITERATION_RETRO_AND_CHECKLIST.md)
 - **Flagship (*Xianmeng Zhandao*)**: v2.2 zero-shot `60/60 (100%)` puzzles; v2.2→v3.0 12-TOML hot-expansion in `52.99 ms` (`12.5% → 97.92%`); balance-patch counterfactual flip `95.83%` (`1.12 ms`, `0.00%` disjoint drift); pure-Rust `nvllm-dynareason` 10v10 `P99 = 8.758 ms`; 1,000-agent online hot-swap `P99 = 12.644 ms` with 0 illegal commands
 - **Cross-Domain Proof (*Dynamic-Rule Snake-Arena*)**: `20/20 (100%)` zero-training rule flips and `0.0` disjoint drift (`~2.1 ms` compile) on an unrelated TOML KB with zero core modifications
 - **One-Click Offline Reproduction**: `bash scripts/reproduce_dynareason.sh` (~46s: M3 audit + Xianmeng hot-compile & `.dkw` contract + Snake-Arena cross-domain transfer + Rust offline tests)
@@ -190,7 +190,7 @@ python example_sft.py       # SFT model demo (Phase 5)
 
 ## Documentation
 
-- [DynaReason Architecture](docs/dynareason/ARCHITECTURE.md) · [Benchmarks](docs/dynareason/BENCHMARKS.md) · [Failure Modes](docs/dynareason/FAILURE_MODES.md)
+- [DynaReason Architecture](docs/dynareason/ARCHITECTURE.md) · [Benchmarks](docs/dynareason/BENCHMARKS.md) · [Failure Modes](docs/dynareason/FAILURE_MODES.md) · [Iteration Retro & Checklist](docs/dynareason/ITERATION_RETRO_AND_CHECKLIST.md)
 - [Agent memory docs](agents/) — detailed module notes
 - [Feature docs](features/) — capability index + changelog
 - [Benchmark results](BENCH.md) — Python engine performance

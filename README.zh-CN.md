@@ -58,7 +58,7 @@ Agent 暂停/恢复、SFT 全链路等能力，作为 Rust 工作的设计参考
 
 用一个 **5.157M 参数永久冻结小底座**（FP16 `10.36 MB` / INT8 `5.30 MB`，`core_sha256 = 3646d61f...`，`optimizer_steps == 0`）配合单次前向编译器，将版本化 TOML/JSON 知识库即时编译为动态权重包（`.dkw` / `.dkwp`）：
 
-- **白皮书与实测文档**：[架构设计](docs/dynareason/ARCHITECTURE.md) · [M0–M6 全量基准](docs/dynareason/BENCHMARKS.md) · [失效模式与护栏](docs/dynareason/FAILURE_MODES.md)
+- **白皮书与实测文档**：[架构设计](docs/dynareason/ARCHITECTURE.md) · [M0–M6 全量基准](docs/dynareason/BENCHMARKS.md) · [失效模式与护栏](docs/dynareason/FAILURE_MODES.md) · [迭代复盘与红线检查表](docs/dynareason/ITERATION_RETRO_AND_CHECKLIST.md)
 - **旗舰落地（《仙盟斩道》）**：v2.2 零样本 `60/60 (100%)` 残局；v2.2→v3.0 12-TOML `52.99 ms` 热扩展 `12.5% → 97.92%`；补丁反事实翻转 `95.83%`（`1.12 ms`、无关漂移 `0.00%`）；纯 Rust `nvllm-dynareason` 10v10 `P99 = 8.758 ms`；千人 Agent 生态在线热更 `P99 = 12.644 ms`、0 非法指令
 - **跨领域零训练迁移（`Dynamic-Rule Snake-Arena`）**：零改动底座、零词表交集下 `20/20 (100%)` 即时规则翻转、`0.0` 无关漂移（`~2.1 ms` 编译）
 - **一键全离线复现**：`bash scripts/reproduce_dynareason.sh`（约 46s 跑通 M3 验收 + 仙盟 KB 热编与 `.dkw` 契约 + 第二领域迁移 + Rust 离线单测）
@@ -187,7 +187,7 @@ python example_sft.py       # SFT 模型演示 (Phase 5)
 
 ## 文档
 
-- [DynaReason 架构白皮书](docs/dynareason/ARCHITECTURE.md) · [全量基准](docs/dynareason/BENCHMARKS.md) · [失效模式](docs/dynareason/FAILURE_MODES.md)
+- [DynaReason 架构白皮书](docs/dynareason/ARCHITECTURE.md) · [全量基准](docs/dynareason/BENCHMARKS.md) · [失效模式](docs/dynareason/FAILURE_MODES.md) · [迭代复盘与红线检查表](docs/dynareason/ITERATION_RETRO_AND_CHECKLIST.md)
 - [Agent 记忆文档](agents/) — 各模块详细笔记
 - [功能文档](features/) — 能力索引 + 变更日志
 - [基准测试](BENCH.md) — Python 引擎性能数据
