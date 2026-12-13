@@ -13,7 +13,7 @@
 
 | 路线 | 路径 | 状态 |
 |------|------|------|
-| **DynaReason 外挂知识推理框架** | [`dynareason/`](dynareason/) + [`nvllm-dynareason`](nano-vllm-rs/crates/nvllm-dynareason/) | 🟢 24/24 交付完成 |
+| **DynaReason 外挂知识推理框架** | [`dynareason/`](dynareason/) + [`nvllm-dynareason`](nano-vllm-rs/crates/nvllm-dynareason/) | 🟢 29/29 交付完成（含 v3 迭代与第三非游戏领域首飞） |
 | **Rust 工作区** | [`nano-vllm-rs/`](nano-vllm-rs/) | 🟢 活跃开发 |
 | **Python 参考引擎** | [`nano-vllm/`](nano-vllm/) | 📖 只读对照 |
 
@@ -60,7 +60,7 @@ Agent 暂停/恢复、SFT 全链路等能力，作为 Rust 工作的设计参考
 
 - **白皮书与实测文档**：[架构设计](docs/dynareason/ARCHITECTURE.md) · [M0–M6 全量基准](docs/dynareason/BENCHMARKS.md) · [失效模式与护栏](docs/dynareason/FAILURE_MODES.md) · [迭代复盘与红线检查表](docs/dynareason/ITERATION_RETRO_AND_CHECKLIST.md) · [新模型双路径手册](docs/dynareason/NEW_MODEL_PLAYBOOK.md)
 - **旗舰落地（《仙盟斩道》）**：v2.2 零样本 `60/60 (100%)` 残局；v2.2→v3.0 12-TOML `52.99 ms` 热扩展 `12.5% → 97.92%`；补丁反事实翻转 `95.83%`（`1.12 ms`、无关漂移 `0.00%`）；纯 Rust `nvllm-dynareason` 10v10 `P99 = 8.758 ms`；千人 Agent 生态在线热更 `P99 = 12.644 ms`、0 非法指令
-- **跨领域零训练迁移（`Dynamic-Rule Snake-Arena`）**：零改动底座、零词表交集下 `20/20 (100%)` 即时规则翻转、`0.0` 无关漂移（`~2.1 ms` 编译）
+- **跨领域零训练迁移（`Snake-Arena` + 非游戏第三领域 `NetOps Defense`）**：零改动底座、零词表交集下均达 `20/20 (100%)` 即时翻转与 `0.0` 无关漂移；`NetOps` 搭配 `int8_mixed_head`（`5.89 MB`）与 `1.77 KB` `.dkwp` 实测 Rust CPU `P99 = 7.986 ms`、100 次并发热更 0 错误（[v3 定向消融](docs/dynareason/v3_targeted_ablation.md) · [NetOps 首飞](docs/dynareason/netops_maiden_flight_report.md)）
 - **一键全离线复现**：`bash scripts/reproduce_dynareason.sh`（约 46s 跑通 M3 验收 + 仙盟 KB 热编与 `.dkw` 契约 + 第二领域迁移 + Rust 离线单测）
 
 ### 1 · GPT-2 贪吃蛇（Rust，约束解码）

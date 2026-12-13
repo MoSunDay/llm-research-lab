@@ -123,3 +123,18 @@
 - [ ] 已按 [ITERATION_RETRO_AND_CHECKLIST.md](ITERATION_RETRO_AND_CHECKLIST.md) 逐条跑通 8 大工程红线检验命令；
 - [ ] 全仓 Python 代码满足纯函数式（`0 class`）、新增文件 `<= 400` 行 / 迭代文件 `<= 800` 行，敏感凭证 0 硬编码；
 - [ ] 全部对外报告数据均绑定落盘 JSON 与 SHA-256 指纹，并纳入一键全离线复现脚本。
+
+---
+
+## 5. 二期首飞与 v3 定向迭代回灌补丁（TODO #27 / #28 / #29 实战闭环）
+
+1. **一键初始化与预检工具链（替代手工搭骨架）**：
+   - 初始化新领域/新底座：`PYTHONPATH=. python -m dynareason.templates.scaffold --path a|b --name <slug> --out-dir <dir>`
+   - 一键 5 门禁 fail-closed 红线预检（含 FM-1 标签碰撞 `< 0.75`）：`PYTHONPATH=. python scripts/preflight_new_model.py --kb <kb.toml> --eval-json <eval.json> --py-files <files...>`
+2. **量化与浅步数 / 自适应搜索新默认（TODO #28 实证回灌）**：
+   - **量化新默认**：优先采用 `quant_mode="int8_mixed_head"`（`5.89 MB` full / `4.42 MB` lean，仅保护 `t1.op.w1 / t1.op.uv.w / hd.cref.* / hd.val.*` 为 FP16），零格式变更原生兼容 Rust `nvllm-dynareason`，`max_logit_err` 较纯 INT8 降 **16.6×**（`0.0148`，Rust 实测 `0.0039–0.0057 < 0.02`），可直接驱动 MCTS；
+   - **实时 `T=2` 底座升级**：使用 `dynareason/meta_combat/train_v3_distill.py` 深到浅步自蒸馏（`T=8 → T=2/4`）可将未见 10v10 `T=2` Top-1 从 `74.00%` 抬至 **`92.75%`**、破盾从 `37.50%` 翻倍至 **`75.00%`**；
+   - **防浅搜索回撤**：接入 `dynareason/xianmeng/speed_adaptive_mcts.py` 自动识别速度序/持久战风险补丁并升级 `256-sim`（0 非单调回撤）。
+3. **第三独立非游戏领域实战验证与接口经验（TODO #29 `netops_defense`）**：
+   - 在完全非游戏场景 `dynareason/cross_domain/netops_defense/`（云原生网络应急防御，与仙盟/贪吃蛇 0 词表交集、FM-1 `max_cos=0.5217`）走完路径 A 全链路仅耗时分钟级：`v2/v3 × T=2/8` 全部 **`20/20 (100%)`** 规则翻转、`0.00%` 无关漂移，`netops_cf.dkwp` 仅 `1.77 KB`，Rust `int8_mixed_head` `P99 = 7.986 ms`、100 次并发热更 0 错误、CLI 预检 5/5 PASS（详见 `docs/dynareason/netops_maiden_flight_report.md`）；
+   - **模板实操回灌（FM-9 接口注意点）**：生成 `.dkwp` 时 `export_dkwp_delta` 须传入已校验的 `base_dkw_obj` 字典与显式 `patch_id`（而非文件路径），且 `int8_mixed_head` 在 `core_manifest` 中自动收紧参考向量容差至 `0.02`。

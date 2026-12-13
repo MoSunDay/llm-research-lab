@@ -14,7 +14,7 @@ This repository explores LLM inference engineering through two parallel tracks:
 
 | Track | Path | Status |
 |-------|------|--------|
-| **DynaReason (Frozen Core + Dynamic KB Weights)** | [`dynareason/`](dynareason/) + [`nvllm-dynareason`](nano-vllm-rs/crates/nvllm-dynareason/) | 🟢 24/24 Delivered |
+| **DynaReason (Frozen Core + Dynamic KB Weights)** | [`dynareason/`](dynareason/) + [`nvllm-dynareason`](nano-vllm-rs/crates/nvllm-dynareason/) | 🟢 29/29 Delivered (incl. v3 optimizations & 3rd non-game domain) |
 | **Rust workspace** | [`nano-vllm-rs/`](nano-vllm-rs/) | 🟢 Active development |
 | **Python reference engine** | [`nano-vllm/`](nano-vllm/) | 📖 Read-only reference |
 
@@ -63,7 +63,7 @@ Decouples universal reasoning (**5.157M frozen core**, FP16 `10.36 MB` / INT8 `5
 
 - **Whitepaper**: [Architecture](docs/dynareason/ARCHITECTURE.md) · [Benchmarks (M0–M6)](docs/dynareason/BENCHMARKS.md) · [Failure Modes](docs/dynareason/FAILURE_MODES.md) · [Iteration Retro & Checklist](docs/dynareason/ITERATION_RETRO_AND_CHECKLIST.md) · [New Model Playbook](docs/dynareason/NEW_MODEL_PLAYBOOK.md)
 - **Flagship (*Xianmeng Zhandao*)**: v2.2 zero-shot `60/60 (100%)` puzzles; v2.2→v3.0 12-TOML hot-expansion in `52.99 ms` (`12.5% → 97.92%`); balance-patch counterfactual flip `95.83%` (`1.12 ms`, `0.00%` disjoint drift); pure-Rust `nvllm-dynareason` 10v10 `P99 = 8.758 ms`; 1,000-agent online hot-swap `P99 = 12.644 ms` with 0 illegal commands
-- **Cross-Domain Proof (*Dynamic-Rule Snake-Arena*)**: `20/20 (100%)` zero-training rule flips and `0.0` disjoint drift (`~2.1 ms` compile) on an unrelated TOML KB with zero core modifications
+- **Cross-Domain Proofs (*Snake-Arena* + Non-Game *NetOps Defense*)**: `20/20 (100%)` zero-training rule flips and `0.0` disjoint drift on two unrelated domains; *NetOps* on `int8_mixed_head` (`5.89 MB`) + `1.77 KB` `.dkwp` achieves Rust CPU `P99 = 7.986 ms` and 100 concurrent hot-swaps with 0 errors ([v3 Ablation](docs/dynareason/v3_targeted_ablation.md) · [NetOps Maiden Flight](docs/dynareason/netops_maiden_flight_report.md))
 - **One-Click Offline Reproduction**: `bash scripts/reproduce_dynareason.sh` (~46s: M3 audit + Xianmeng hot-compile & `.dkw` contract + Snake-Arena cross-domain transfer + Rust offline tests)
 
 ### 1 · GPT-2 Snake (Rust, constrained decoding)

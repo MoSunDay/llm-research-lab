@@ -131,3 +131,12 @@
   bash scripts/reproduce_dynareason.sh
   ```
 - **一期证据**：`dynareason/export/rust_parity_bench_results.json` (`290c7f2ee835663f`，10v10 P99 8.758ms)、`dynareason/export/game_ai_1000agent_bench.json` (`d41c0c54ffee230e`，千人 P99 12.644ms)、`dynareason/export/reproduce_all_results.json` (`74f66973569e9fc7`)。
+
+---
+
+## 4. 二期迭代回灌增量（TODO #27 / #28 / #29 闭环升级）
+
+- [ ] **一键红线预检门禁（替代手工逐条拼接）**：`PYTHONPATH=. /root/miniconda3/envs/qwen3-ft/bin/python scripts/preflight_new_model.py --manifest <preflight_manifest.json> --eval-json <eval.json>`（自动审计 0 `class`、行数上限、`core_sha256`/`opt==0`、FM-1 标签球面余弦 `< 0.75`、CF 翻转+最差尾部与无关零漂移，5 门禁 fail-closed）。
+- [ ] **FM-7 升级默认推荐 `int8_mixed_head`**：体积 `5.8924 MB < 6 MB`（lean `4.4230 MB`），72 题 `max_logit_err = 0.0148 < 0.02`、Rust `candle` 实测 `0.0039–0.0057`（证据 `dynareason/export/v3_targeted_ablation.json`）。
+- [ ] **FM-4/5/6 升级手段**：实时 `T=2` 场景可用 `v3-Distill`（`51c0d99e`，`T=2` Top-1 `92.75%` / 破盾 `75.00%`）；速度序/持久战补丁接入 `speed_adaptive_mcts.py` 消除浅搜索回撤（4 赛道 `+16.25%` 胜率、0 回撤）。
+- [ ] **第三非游戏领域复现锚点**：`PYTHONPATH=. /root/miniconda3/envs/qwen3-ft/bin/python -m dynareason.cross_domain.netops_defense.eval_netops_flight`（`netops_defense` 20/20 = 100%、`1.77 KB` `.dkwp`、Rust `P99 = 7.986 ms`、100 次并发热更 0 错，详见 `docs/dynareason/netops_maiden_flight_report.md`）。
